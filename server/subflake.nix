@@ -123,10 +123,10 @@
     let
       source = {
         mcp-server = prev.fetchFromGitHub {
-          owner  = "jumper149";
+          owner  = "drshade";
           repo   = "haskell-mcp-server";
-          rev    = "2143eb677063a5fc38bd478a05779ee6267a8c83";
-          sha256 = "sha256-F1ChL7PklK01nAL30RaY55qX5JsR9jHolBlwmntJ9oQ=";
+          rev    = "v0.3.0.2";
+          sha256 = "sha256-7v7sB6J2Dg7zIusDUGYqSNgTPZaSFDiIgPDT8KntXqw=";
         };
       };
     in {
