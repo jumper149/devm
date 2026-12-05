@@ -3,7 +3,11 @@ set -euo pipefail
 
 usage() {
   cat >&2 <<'EOF'
-Usage: devm-control [--host HOST] --port PORT <health|status>
+Usage:
+  devm-control [--host HOST] --port PORT status
+  devm-control [--host HOST] --port PORT health
+  devm-control [--host HOST] --port PORT create <vm-id>
+  devm-control [--host HOST] --port PORT destroy <vm-id>
 
 Calls the devm HTTP control interface.
 
@@ -55,7 +59,25 @@ fi
 command="${1:-status}"
 
 case "$command" in
-  health|status) ;;
+  health|status)
+    if [[ $# -ne 1 ]]; then
+      echo "Error: $command takes no arguments." >&2
+      usage
+      exit 2
+    fi
+    method="GET"
+    url="http://${host}:${port}/${command}"
+    ;;
+  create|destroy)
+    if [[ $# -ne 2 ]]; then
+      echo "Error: $command requires a VM id." >&2
+      usage
+      exit 2
+    fi
+    vm_id="$2"
+    method="POST"
+    url="http://${host}:${port}/vms/${vm_id}/${command}"
+    ;;
   *)
     echo "Unknown command: $command" >&2
     usage
@@ -63,9 +85,8 @@ case "$command" in
     ;;
 esac
 
-url="http://${host}:${port}/${command}"
-if [[ "$command" == "status" ]]; then
-  curl --fail --silent --show-error --location "$url" | jq .
+if [[ "$command" == "health" ]]; then
+  curl --fail --silent --show-error --location -X "$method" "$url"
 else
-  curl --fail --silent --show-error --location "$url"
+  curl --fail --silent --show-error --location -X "$method" "$url" | jq .
 fi

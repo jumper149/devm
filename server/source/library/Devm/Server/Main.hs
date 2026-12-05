@@ -56,7 +56,7 @@ main = do
   case cliControlPort of
     Nothing -> pure ()
     Just port ->
-      startControlServer MkControlConfig {controlHost = cliControlHost, controlPort = port} vms
+      startControlServer MkControlConfig {controlHost = cliControlHost, controlPort = port} executables vms
   let httpConfig = MCP.Server.defaultHttpConfig {MCP.Server.httpHost = cliHttpHost, MCP.Server.httpPort = cliHttpPort}
   let environment = Internal.MkHandlerEnvironment {..}
   let tool ctx request = Internal.runHandlerT environment (handleTool ctx request)
