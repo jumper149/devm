@@ -4,8 +4,6 @@ let
   cfg = config.services.devm;
 in
 {
-  nixpkgs.overlays = [ self.subflakes.final.overlays.default ];
-
   options.services.devm = {
     enable = lib.mkEnableOption "devm server";
 
@@ -114,51 +112,56 @@ in
     };
   };
 
-  config = lib.mkIf cfg.enable {
-    assertions = [
-      {
-        assertion = cfg.commandTimeoutDefault >= 1;
-        message = "services.devm.commandTimeoutDefault must be at least 1.";
-      }
-      {
-        assertion = cfg.commandTimeoutMax >= cfg.commandTimeoutDefault;
-        message = "services.devm.commandTimeoutMax must be at least services.devm.commandTimeoutDefault.";
-      }
-      {
-        assertion = cfg.staleVMTimeout >= 1;
-        message = "services.devm.staleVMTimeout must be at least 1.";
-      }
-    ];
+  config = lib.mkMerge [
+    {
+      nixpkgs.overlays = [ self.subflakes.final.overlays.default ];
+    }
+    (lib.mkIf cfg.enable {
+      assertions = [
+        {
+          assertion = cfg.commandTimeoutDefault >= 1;
+          message = "services.devm.commandTimeoutDefault must be at least 1.";
+        }
+        {
+          assertion = cfg.commandTimeoutMax >= cfg.commandTimeoutDefault;
+          message = "services.devm.commandTimeoutMax must be at least services.devm.commandTimeoutDefault.";
+        }
+        {
+          assertion = cfg.staleVMTimeout >= 1;
+          message = "services.devm.staleVMTimeout must be at least 1.";
+        }
+      ];
 
-    systemd.services.devm = {
-      description = "Devm MCP server";
-      wantedBy = [ "multi-user.target" ];
-      path = [ pkgs.openssh ];
+      systemd.services.devm = {
+        description = "Devm MCP server";
+        wantedBy = [ "multi-user.target" ];
+        path = [ pkgs.openssh ];
 
-      serviceConfig = {
-        DynamicUser = true;
-        StateDirectory = "devm";
-        WorkingDirectory = "%S/devm";
-        Restart = "on-failure";
-        ExecStart = lib.escapeShellArgs (
-          [ "${cfg.package}/bin/devm-server" ]
-          ++ lib.concatMap (executable: [ "--vm" executable ]) cfg.vmExecutables
-          ++ [ "--host" cfg.httpHost ]
-          ++ [ "--port" (toString cfg.httpPort) ]
-          ++ lib.optionals (cfg.controlPort != null) [
-            "--control-host"
-            cfg.controlHost
-            "--control-port"
-            (toString cfg.controlPort)
-          ]
-          ++ [ "--ssh-key" cfg.sshKey ]
-          ++ [ "--command-timeout-default" (toString cfg.commandTimeoutDefault) ]
-          ++ [ "--command-timeout-max" (toString cfg.commandTimeoutMax) ]
-          ++ [ "--stale-vm-timeout" (toString cfg.staleVMTimeout) ]
-          ++ lib.optionals cfg.logRequests [ "--log-requests" ]
-          ++ lib.optionals cfg.logVMs [ "--log-vms" ]
-        );
+        serviceConfig = {
+          DynamicUser = true;
+          StateDirectory = "devm";
+          WorkingDirectory = "%S/devm";
+          Restart = "on-failure";
+          ExecStart = lib.escapeShellArgs (
+            [ "${cfg.package}/bin/devm-server" ]
+            ++ lib.concatMap (executable: [ "--vm" executable ]) cfg.vmExecutables
+            ++ [ "--host" cfg.httpHost ]
+            ++ [ "--port" (toString cfg.httpPort) ]
+            ++ lib.optionals (cfg.controlPort != null) [
+              "--control-host"
+              cfg.controlHost
+              "--control-port"
+              (toString cfg.controlPort)
+            ]
+            ++ [ "--ssh-key" cfg.sshKey ]
+            ++ [ "--command-timeout-default" (toString cfg.commandTimeoutDefault) ]
+            ++ [ "--command-timeout-max" (toString cfg.commandTimeoutMax) ]
+            ++ [ "--stale-vm-timeout" (toString cfg.staleVMTimeout) ]
+            ++ lib.optionals cfg.logRequests [ "--log-requests" ]
+            ++ lib.optionals cfg.logVMs [ "--log-vms" ]
+          );
+        };
       };
-    };
-  };
+    })
+  ];
 }
