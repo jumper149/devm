@@ -27,6 +27,11 @@ in
     };
   };
 
+  overlays.default = final: prev: {
+    devm-server = self.subflakes.server.packages.${final.stdenv.hostPlatform.system}.default;
+    devm-control = self.subflakes.final.packages.${final.stdenv.hostPlatform.system}.devm-control;
+  };
+
   nixosModules.default = import ./module.nix { inherit self; };
 
 }

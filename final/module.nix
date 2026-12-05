@@ -4,13 +4,15 @@ let
   cfg = config.services.devm;
 in
 {
+  nixpkgs.overlays = [ self.subflakes.final.overlays.default ];
+
   options.services.devm = {
     enable = lib.mkEnableOption "devm server";
 
     package = lib.mkOption {
       type = lib.types.package;
-      default = self.subflakes.server.packages.${pkgs.system}.default;
-      defaultText = lib.literalExpression "self.subflakes.server.packages.\${pkgs.system}.default";
+      default = pkgs.devm-server;
+      defaultText = lib.literalExpression "pkgs.devm-server";
       description = "The devm server package to use.";
     };
 
