@@ -64,4 +64,8 @@ case "$command" in
 esac
 
 url="http://${host}:${port}/${command}"
-exec curl --fail --silent --show-error --location "$url"
+if [[ "$command" == "status" ]]; then
+  curl --fail --silent --show-error --location "$url" | jq .
+else
+  curl --fail --silent --show-error --location "$url"
+fi

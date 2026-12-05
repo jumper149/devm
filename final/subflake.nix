@@ -22,7 +22,7 @@ in
       nativeBuildInputs = [ pkgs.makeWrapper ];
       postFixup = ''
         wrapProgram $out/bin/devm-control \
-          --prefix PATH : ${pkgs.lib.makeBinPath [ pkgs.curl ]}
+          --prefix PATH : ${pkgs.lib.makeBinPath [ pkgs.curl pkgs.jq ]}
       '';
     };
   };
