@@ -1,4 +1,4 @@
-{ self }:
+{ self, overlay }:
 { config, lib, pkgs, ... }:
 let
   cfg = config.services.devm;
@@ -114,7 +114,7 @@ in
 
   config = lib.mkMerge [
     {
-      nixpkgs.overlays = [ self.subflakes.final.overlays.default ];
+      nixpkgs.overlays = [ overlay ];
     }
     (lib.mkIf cfg.enable {
       assertions = [
