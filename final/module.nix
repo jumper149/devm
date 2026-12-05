@@ -39,6 +39,22 @@ in
       '';
     };
 
+    controlHost = lib.mkOption {
+      type = lib.types.str;
+      default = "localhost";
+      description = ''
+        Hostname or IP address for the HTTP control interface to listen on.
+      '';
+    };
+
+    controlPort = lib.mkOption {
+      type = lib.types.nullOr lib.types.port;
+      default = null;
+      description = ''
+        Port for the HTTP control interface to listen on. Disabled when null.
+      '';
+    };
+
     logRequests = lib.mkOption {
       type = lib.types.bool;
       default = false;
@@ -127,6 +143,12 @@ in
           ++ lib.concatMap (executable: [ "--vm" executable ]) cfg.vmExecutables
           ++ [ "--host" cfg.httpHost ]
           ++ [ "--port" (toString cfg.httpPort) ]
+          ++ lib.optionals (cfg.controlPort != null) [
+            "--control-host"
+            cfg.controlHost
+            "--control-port"
+            (toString cfg.controlPort)
+          ]
           ++ [ "--ssh-key" cfg.sshKey ]
           ++ [ "--command-timeout-default" (toString cfg.commandTimeoutDefault) ]
           ++ [ "--command-timeout-max" (toString cfg.commandTimeoutMax) ]

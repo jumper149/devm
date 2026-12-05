@@ -13,6 +13,8 @@ data CommandLine = MkCommandLine
   , cliSSHKey :: FilePath
   , cliHttpHost :: String
   , cliHttpPort :: Int
+  , cliControlHost :: String
+  , cliControlPort :: Maybe Int
   , cliLogRequests :: Bool
   , cliLogVMs :: Bool
   , cliCommandTimeoutDefault :: Int
@@ -55,6 +57,21 @@ commandLineParser = do
           <> Opt.help "Port to listen on."
           <> Opt.value 9141
       )
+  cliControlHost <-
+    Opt.strOption
+      ( Opt.long "control-host"
+          <> Opt.metavar "HOST"
+          <> Opt.help "Hostname/IP for the control interface to listen on."
+          <> Opt.value "localhost"
+      )
+  cliControlPort <-
+    Opt.optional $
+      Opt.option
+        Opt.auto
+        ( Opt.long "control-port"
+            <> Opt.metavar "PORT"
+            <> Opt.help "Port for the HTTP control interface. Disabled when omitted."
+        )
   cliLogRequests <-
     Opt.switch
       ( Opt.long "log-requests"

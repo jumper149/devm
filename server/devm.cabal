@@ -47,10 +47,12 @@ common language
 
 common dependencies
   build-depends:
+    , aeson
     , base
     , bytestring
     , containers
     , exceptions
+    , http-types
     , mcp-server
     , optparse-applicative
     , process
@@ -60,6 +62,8 @@ common dependencies
     , transformers
     , unix
     , uuid-types
+    , wai
+    , warp
 
 library
   import:
@@ -67,6 +71,7 @@ library
     , language
   exposed-modules:
     , Devm.Server.CLI
+    , Devm.Server.Control
     , Devm.Server.Environment
     , Devm.Server.Environment.Internal
     , Devm.Server.Main
