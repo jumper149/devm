@@ -36,7 +36,10 @@
           final = importSubflake ./final/subflake.nix { inherit nixpkgs; } { inherit setup server; };
         };
 
-    packages.x86_64-linux.default = self.subflakes.final.packages.x86_64-linux.default;
+    packages.x86_64-linux = {
+      default = self.subflakes.final.packages.x86_64-linux.default;
+      devm-control = self.subflakes.final.packages.x86_64-linux.devm-control;
+    };
 
     overlays.default = self.subflakes.final.overlays.default;
 

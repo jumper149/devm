@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+usage() {
+  cat >&2 <<'EOF'
+Usage: devm-control [--host HOST] --port PORT <health|status>
+
+Calls the devm HTTP control interface.
+
+Options:
+  --host HOST   Control interface host (default: localhost)
+  --port PORT   Control interface port (required)
+  -h, --help    Show this help
+EOF
+}
+
+host="localhost"
+port=""
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --host)
+      host="${2:?--host requires a value}"
+      shift 2
+      ;;
+    --port)
+      port="${2:?--port requires a value}"
+      shift 2
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    --)
+      shift
+      break
+      ;;
+    -*)
+      echo "Unknown option: $1" >&2
+      usage
+      exit 2
+      ;;
+    *)
+      break
+      ;;
+  esac
+done
+
+if [[ -z "$port" ]]; then
+  echo "Error: --port is required." >&2
+  usage
+  exit 2
+fi
+
+command="${1:-status}"
+
+case "$command" in
+  health|status) ;;
+  *)
+    echo "Unknown command: $command" >&2
+    usage
+    exit 2
+    ;;
+esac
+
+url="http://${host}:${port}/${command}"
+exec curl --fail --silent --show-error --location "$url"
