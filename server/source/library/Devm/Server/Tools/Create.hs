@@ -2,19 +2,16 @@
 
 module Devm.Server.Tools.Create where
 
-import Control.Concurrent qualified as Concurrent
 import Control.Concurrent.STM qualified as STM
-import Control.Monad.Catch
 import Control.Monad.Trans.Class
 import Data.Map qualified as Map
 import Data.Text qualified as Text
 import Data.Unique
 import Devm.Server.Environment
 import Devm.Server.VM
-import Devm.Server.VM.Process qualified as VMProcess
+import Devm.Server.VM.Lifecycle qualified as VMLifecycle
 import MCP.Server qualified
 import System.Random qualified as Random
-import System.Timeout qualified as Timeout
 
 handleCreate :: HandlerT IO MCP.Server.Content
 handleCreate = do
@@ -37,44 +34,14 @@ handleCreate = do
   case eResult of
     Left result -> pure result
     Right (identifier, executable) -> do
-      let
-        rollback :: HandlerT STM.STM ()
-        rollback = do
-          pool <- lift $ STM.readTVar vms
-          lift $ STM.writeTVar vms $ setVMLock identifier VMisFreeToUse pool
-      running <-
-        lift (VMProcess.startVM executable)
-          `onException` mapHandlerT STM.atomically (continueStartup vms identifier lockStartupToken rollback)
-      ready <- lift STM.newEmptyTMVarIO
       logVMs <- getLogVMs
-      _ <- lift $ Concurrent.forkIO $ VMProcess.monitorVM vms identifier running
-      _ <- lift $ Concurrent.forkIO $ VMProcess.forwardOutput identifier sshDaemonStartedMarker ready logVMs running
-      _ <- lift $ Concurrent.forkIO $ VMProcess.forwardError identifier logVMs running
-      mResult <- lift $ Timeout.timeout startupTimeout $ STM.atomically $ STM.readTMVar ready
-      continueWithIO <- mapHandlerT STM.atomically $ continueStartup vms identifier lockStartupToken $ do
-        let failed msg = do
-              pool <- lift $ STM.readTVar vms
-              pure $ do
-                putStrLn $ "VM failed to start (" <> msg <> "): " <> Text.unpack (displayVMPool pool)
-                stopFailedVM vms identifier lockStartupToken running
-                pure $ MCP.Server.ContentText "Error: VM failed to start."
-        case mResult of
-          Nothing ->
-            failed "Startup timed out"
-          Just VMProcess.SSHDaemonStarted -> do
-            lift $ STM.modifyTVar' vms (setVMLock identifier (VMisAlreadyInUse running))
-            pure $ pure $ MCP.Server.ContentText $ "Access token: " <> displayAccessToken (runningAccessToken running)
-          Just VMProcess.OutputEnded ->
-            failed "Output ended"
-          Just (VMProcess.OutputFailed err) ->
-            failed $ "Output failed: " <> show err
-      lift continueWithIO
-
-sshDaemonStartedMarker :: Text.Text
-sshDaemonStartedMarker = "Started SSH Daemon"
-
-startupTimeout :: Int
-startupTimeout = 30_000_000
+      result <- lift $ VMLifecycle.bootVM logVMs vms identifier lockStartupToken executable
+      case result of
+        Right accessToken ->
+          pure $ MCP.Server.ContentText $ "Access token: " <> displayAccessToken accessToken
+        Left err -> do
+          lift $ putStrLn $ "VM failed to start: " <> Text.unpack (VMLifecycle.displayStartupFailure err)
+          pure $ MCP.Server.ContentText "Error: VM failed to start."
 
 freeVMs :: VMPool -> [VMID]
 freeVMs MkVMPool {unVMPool} =
@@ -96,31 +63,3 @@ findFreeVM generator pool =
     identifiers ->
       let (index, _) = Random.uniformR (0, length identifiers - 1) generator
        in Just $ identifiers !! index
-
-continueStartup :: STM.TVar VMPool -> VMID -> Unique -> HandlerT STM.STM a -> HandlerT STM.STM a
-continueStartup vms identifier token continue = do
-  pool <- lift $ STM.readTVar vms
-  case lookupVMLock pool identifier of
-    Just (VMisStarting current) ->
-      if current == token
-        then continue
-        else error "Another startup owns this VM."
-    Just VMisNotStarting ->
-      error "Another actor changed the starting state."
-    Nothing ->
-      error "Another actor removed this VM from the pool."
-
-stopFailedVM :: STM.TVar VMPool -> VMID -> Unique -> RunningVM -> IO ()
-stopFailedVM vms identifier token running = do
-  VMProcess.terminateRunningVM identifier running
-  STM.atomically $ do
-    pool <- STM.readTVar vms
-    case lookupVMLock pool identifier of
-      Just (VMisStarting current) ->
-        if current == token
-          then STM.writeTVar vms $ setVMLock identifier VMisFreeToUse pool
-          else error "Another startup owns this VM."
-      Just VMisNotStarting ->
-        error "Another actor changed the starting state."
-      Nothing ->
-        error "Another actor removed this VM from the pool."

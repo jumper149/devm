@@ -80,6 +80,7 @@ library
     , Devm.Server.Tools.Create
     , Devm.Server.Tools.Destroy
     , Devm.Server.VM
+    , Devm.Server.VM.Lifecycle
     , Devm.Server.VM.Process
     , Devm.Server.VM.Reaper
   hs-source-dirs: source/library

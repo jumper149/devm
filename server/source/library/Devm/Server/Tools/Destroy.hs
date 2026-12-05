@@ -9,7 +9,7 @@ import Data.Text qualified as Text
 import Data.Unique
 import Devm.Server.Environment
 import Devm.Server.VM
-import Devm.Server.VM.Process qualified as VMProcess
+import Devm.Server.VM.Lifecycle qualified as VMLifecycle
 import MCP.Server qualified
 
 type RequestDestroy :: Type
@@ -20,32 +20,19 @@ newtype RequestDestroy = MkRequestDestroy
 
 handleDestroy :: RequestDestroy -> HandlerT IO MCP.Server.Content
 handleDestroy MkRequestDestroy {accessToken} = do
+  vms <- getVMState
   lockShutdownToken <- lift newUnique
-  mRunning <- mapHandlerT STM.atomically $ do
-    vms <- getVMState
-    pool <- lift $ STM.readTVar vms
+  mRunning <- lift $ STM.atomically $ do
+    pool <- STM.readTVar vms
     case lookupRunningVMByAccessToken pool (MkVMAccessToken accessToken) of
       Nothing ->
         pure Nothing
       Just (identifier, running) -> do
-        lift $ STM.writeTVar vms $ setVMLock identifier (VMisShuttingDown lockShutdownToken) pool
+        STM.writeTVar vms $ setVMLock identifier (VMisShuttingDown lockShutdownToken) pool
         pure $ Just (identifier, running)
   case mRunning of
     Nothing ->
       invalidAccess
     Just (identifier, running) -> do
-      lift $ VMProcess.terminateRunningVM identifier running
-      mapHandlerT STM.atomically $ do
-        vms <- getVMState
-        pool <- lift $ STM.readTVar vms
-        case lookupVMLock pool identifier of
-          Just (VMisShuttingDown token) ->
-            if token == lockShutdownToken
-              then do
-                lift $ STM.writeTVar vms $ setVMLock identifier VMisFreeToUse pool
-                pure $ MCP.Server.ContentText "Destroyed VM."
-              else error "Another actor tries to shutdown."
-          Just VMisNotShuttingDown ->
-            error "Another actor changed ignored the shutting-down state and modified it."
-          Nothing ->
-            error "Another actor already removed this VM from the pool."
+      lift $ VMLifecycle.shutdownRunningVM vms identifier lockShutdownToken running
+      pure $ MCP.Server.ContentText "Destroyed VM."

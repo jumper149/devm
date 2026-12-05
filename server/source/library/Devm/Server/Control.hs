@@ -2,7 +2,6 @@ module Devm.Server.Control where
 
 import Control.Concurrent qualified as Concurrent
 import Control.Concurrent.STM qualified as STM
-import Control.Exception qualified as Exception
 import Data.Aeson ((.=))
 import Data.Aeson qualified as Aeson
 import Data.Kind
@@ -13,12 +12,11 @@ import Data.Text.Read qualified as Text.Read
 import Data.Unique qualified as Unique
 import Data.Word qualified as Word
 import Devm.Server.VM
-import Devm.Server.VM.Process qualified as VMProcess
+import Devm.Server.VM.Lifecycle qualified as VMLifecycle
 import GHC.Clock qualified as Clock
 import Network.HTTP.Types qualified as HTTP
 import Network.Wai qualified as Wai
 import Network.Wai.Handler.Warp qualified as Warp
-import System.Timeout qualified as Timeout
 
 type ControlConfig :: Type
 data ControlConfig = MkControlConfig
@@ -176,47 +174,19 @@ createVM (MkVMExecutables executables) vms identifier =
         Left result ->
           pure result
         Right () -> do
-          running <-
-            VMProcess.startVM executable
-              `Exception.onException` rollbackStartup vms identifier lockStartupToken
-          ready <- STM.newEmptyTMVarIO
-          _ <- Concurrent.forkIO $ VMProcess.monitorVM vms identifier running
-          _ <- Concurrent.forkIO $ VMProcess.forwardOutput identifier sshDaemonStartedMarker ready False running
-          _ <- Concurrent.forkIO $ VMProcess.forwardError identifier False running
-          mResult <- Timeout.timeout startupTimeout $ STM.atomically $ STM.readTMVar ready
-          case mResult of
-            Just VMProcess.SSHDaemonStarted -> do
-              committed <- STM.atomically $ do
-                pool <- STM.readTVar vms
-                case lookupVMLock pool identifier of
-                  Just (VMisStarting current)
-                    | current == lockStartupToken -> do
-                        STM.writeTVar vms $ setVMLock identifier (VMisAlreadyInUse running) pool
-                        pure True
-                  _ ->
-                    pure False
-              if committed
-                then
-                  pure
-                    ( HTTP.status201
-                    , Aeson.object
-                        [ "id" .= displayVMID identifier
-                        , "state" .= ("AlreadyInUse" :: Text.Text)
-                        , "accessToken" .= displayAccessToken (runningAccessToken running)
-                        ]
-                    )
-                else do
-                  VMProcess.terminateRunningVM identifier running
-                  pure (HTTP.status409, Aeson.object ["error" .= ("VM startup state changed unexpectedly" :: Text.Text)])
-            Just VMProcess.OutputEnded -> do
-              failStartup vms identifier lockStartupToken running
-              pure (HTTP.status500, Aeson.object ["error" .= ("VM output ended during startup" :: Text.Text)])
-            Just (VMProcess.OutputFailed err) -> do
-              failStartup vms identifier lockStartupToken running
-              pure (HTTP.status500, Aeson.object ["error" .= ("VM output failed during startup: " <> Text.pack (show err))])
-            Nothing -> do
-              failStartup vms identifier lockStartupToken running
-              pure (HTTP.status504, Aeson.object ["error" .= ("VM startup timed out" :: Text.Text)])
+          bootResult <- VMLifecycle.bootVM False vms identifier lockStartupToken executable
+          case bootResult of
+            Right accessToken ->
+              pure
+                ( HTTP.status201
+                , Aeson.object
+                    [ "id" .= displayVMID identifier
+                    , "state" .= ("AlreadyInUse" :: Text.Text)
+                    , "accessToken" .= displayAccessToken accessToken
+                    ]
+                )
+            Left err ->
+              pure (startupFailureStatus err, Aeson.object ["error" .= VMLifecycle.displayStartupFailure err])
 
 destroyVM :: STM.TVar VMPool -> VMID -> IO (HTTP.Status, Aeson.Value)
 destroyVM vms identifier = do
@@ -239,15 +209,7 @@ destroyVM vms identifier = do
     Left result ->
       pure result
     Right running -> do
-      VMProcess.terminateRunningVM identifier running
-      STM.atomically $ do
-        pool <- STM.readTVar vms
-        case lookupVMLock pool identifier of
-          Just (VMisShuttingDown current)
-            | current == lockShutdownToken ->
-                STM.writeTVar vms $ setVMLock identifier VMisFreeToUse pool
-          _ ->
-            pure ()
+      VMLifecycle.shutdownRunningVM vms identifier lockShutdownToken running
       pure
         ( HTTP.status200
         , Aeson.object
@@ -256,24 +218,11 @@ destroyVM vms identifier = do
             ]
         )
 
-rollbackStartup :: STM.TVar VMPool -> VMID -> Unique.Unique -> IO ()
-rollbackStartup vms identifier token =
-  STM.atomically $ do
-    pool <- STM.readTVar vms
-    case lookupVMLock pool identifier of
-      Just (VMisStarting current)
-        | current == token ->
-            STM.writeTVar vms $ setVMLock identifier VMisFreeToUse pool
-      _ ->
-        pure ()
-
-failStartup :: STM.TVar VMPool -> VMID -> Unique.Unique -> RunningVM -> IO ()
-failStartup vms identifier token running = do
-  VMProcess.terminateRunningVM identifier running
-  rollbackStartup vms identifier token
-
-sshDaemonStartedMarker :: Text.Text
-sshDaemonStartedMarker = "Started SSH Daemon"
-
-startupTimeout :: Int
-startupTimeout = 30_000_000
+startupFailureStatus :: VMLifecycle.StartupFailure -> HTTP.Status
+startupFailureStatus = \case
+  VMLifecycle.StartupTimedOut ->
+    HTTP.status504
+  VMLifecycle.StartupOutputEnded ->
+    HTTP.status500
+  VMLifecycle.StartupOutputFailed _ ->
+    HTTP.status500
