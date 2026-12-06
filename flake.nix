@@ -39,6 +39,8 @@
     packages.x86_64-linux = {
       default = self.subflakes.final.packages.x86_64-linux.default;
       devm-control = self.subflakes.final.packages.x86_64-linux.devm-control;
+      devm-ssh = self.subflakes.final.packages.x86_64-linux.devm-ssh;
+      devm-scp = self.subflakes.final.packages.x86_64-linux.devm-scp;
     };
 
     overlays.default = self.subflakes.final.overlays.default;

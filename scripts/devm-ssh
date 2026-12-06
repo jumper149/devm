@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+usage() {
+  cat >&2 <<'EOF'
+Usage: devm-ssh [--ssh-key KEY] <vm-id> [ssh-args...]
+
+Connect to a devm VM by numeric ID.
+
+Options:
+  --ssh-key KEY   SSH private key file
+  -h, --help      Show this help
+EOF
+}
+
+ssh_key=""
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --ssh-key)
+      ssh_key="${2:?--ssh-key requires a value}"
+      shift 2
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    --)
+      shift
+      break
+      ;;
+    -*)
+      echo "Unknown option: $1" >&2
+      usage
+      exit 2
+      ;;
+    *)
+      break
+      ;;
+  esac
+done
+
+if [[ $# -lt 1 ]]; then
+  echo "Error: VM id is required." >&2
+  usage
+  exit 2
+fi
+
+vm_id="$1"
+shift
+
+if [[ ! "$vm_id" =~ ^[0-9]+$ ]] || [[ "$vm_id" -lt 1 ]]; then
+  echo "Error: VM id must be a positive integer." >&2
+  exit 2
+fi
+
+host="10.14.2${vm_id}.100"
+
+args=(
+  -F none
+  -o "HostName=${host}"
+  -o "User=dev"
+  -o "ConnectTimeout=10"
+  -o "StrictHostKeyChecking=no"
+  -o "UserKnownHostsFile=/dev/null"
+  -o "LogLevel=ERROR"
+  -o "IdentitiesOnly=yes"
+  -o "PreferredAuthentications=publickey"
+  -o "PubkeyAuthentication=yes"
+  -o "PasswordAuthentication=no"
+)
+
+if [[ -n "$ssh_key" ]]; then
+  args+=(-o "IdentityFile=${ssh_key}")
+fi
+
+exec ssh "${args[@]}" "dev@devm" "$@"
