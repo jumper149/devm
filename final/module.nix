@@ -116,6 +116,16 @@ in
     {
       nixpkgs.overlays = [ overlay ];
     }
+    (lib.mkIf (cfg.enable && cfg.controlPort != null) {
+      environment.systemPackages = [
+        (pkgs.writeShellScriptBin "devm-control" ''
+          exec ${pkgs.devm-control}/bin/devm-control \
+            --host ${lib.escapeShellArg cfg.controlHost} \
+            --port ${toString cfg.controlPort} \
+            "$@"
+        '')
+      ];
+    })
     (lib.mkIf cfg.enable {
       assertions = [
         {
